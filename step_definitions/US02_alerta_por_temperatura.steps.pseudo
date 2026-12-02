@@ -1,0 +1,128 @@
+// ============================================================================
+// FrescaTrack · Pruebas de aceptación en pseudocódigo
+// User Story : US02 - Alerta por temperatura (EP01)
+// Archivo    : features/US02_alerta_por_temperatura.feature
+// Equipo     : LogiFresh Solutions
+// ============================================================================
+
+IMPORTAR AppMovil, SensorSimulado, RepositorioViajes, ServicioAlertas, Reloj
+IMPORTAR Verificar DESDE "support/verificaciones.pseudo"
+
+// ---------------------------------------------------------------------------
+// Contexto compartido por los pasos de un escenario
+// ---------------------------------------------------------------------------
+VARIABLES DEL ESCENARIO
+    transportista  : Usuario
+    viaje          : Viaje
+    sensor         : SensorSimulado
+    app            : AppMovil
+    alertasPrevias : Entero
+FIN VARIABLES
+
+ANTES DE CADA ESCENARIO
+    RepositorioViajes.limpiarDatosDePrueba()
+    ServicioAlertas.vaciarBandeja()
+    Reloj.usarHoraSimulada()
+FIN ANTES
+
+// ---------------------------------------------------------------------------
+// Antecedentes
+// ---------------------------------------------------------------------------
+DADO "que el transportista tiene un viaje activo" HACER
+    transportista <- CrearUsuario(rol: "TRANSPORTISTA", celular: "987654321")
+    viaje         <- RepositorioViajes.crear(ruta: "Ilo - Puno",
+                                              producto: "Jurel",
+                                              transportista: transportista)
+    viaje.iniciar()
+    sensor <- SensorSimulado.vincular(viaje)
+    app    <- AppMovil.iniciarSesion(transportista)
+    Verificar.igual(viaje.estado, "ACTIVO")
+FIN PASO
+
+Y "el viaje tiene un límite máximo configurado de {limite} °C" HACER (limite)
+    viaje.configurarRango(minimo: 0, maximo: limite)
+    Verificar.igual(viaje.rango.maximo, limite)
+FIN PASO
+
+// ---------------------------------------------------------------------------
+// Esquema del escenario: La temperatura supera el límite
+// ---------------------------------------------------------------------------
+CUANDO "el sensor registra {lectura} a las {hora}" HACER (lectura, hora)
+    Reloj.fijarHora(hora)
+    sensor.enviarLectura(Temperatura(lectura))
+    ServicioAlertas.esperarProcesamiento(maximo: 10 segundos)   // RNF US22
+FIN PASO
+
+ENTONCES "el transportista recibe la notificación {mensaje}" HACER (mensaje)
+    notificacion <- app.ultimaNotificacion()
+    Verificar.noEsNulo(notificacion)
+    Verificar.igual(notificacion.texto, mensaje)
+    Verificar.igual(notificacion.destinatario, transportista.celular)
+FIN PASO
+
+Y "la notificación indica la hora {hora}" HACER (hora)
+    Verificar.igual(app.ultimaNotificacion().hora, hora)
+FIN PASO
+
+// ---------------------------------------------------------------------------
+// Escenario: La temperatura regresa al rango
+// ---------------------------------------------------------------------------
+DADO "que el transportista recibió una alerta por {valor} °C" HACER (valor)
+    sensor.enviarLectura(Temperatura(valor))
+    ServicioAlertas.esperarProcesamiento(maximo: 10 segundos)
+    Verificar.igual(app.estadoDelViaje(), "Fuera de rango")
+FIN PASO
+
+CUANDO "el sensor vuelve a registrar {valor} °C" HACER (valor)
+    alertasPrevias <- ServicioAlertas.contarAlertas(viaje)
+    sensor.enviarLectura(Temperatura(valor))
+FIN PASO
+
+ENTONCES "la aplicación muestra el estado {estado}" HACER (estado)
+    Verificar.igual(app.estadoDelViaje(), estado)
+FIN PASO
+
+Y "el sistema deja de enviar alertas de ese viaje" HACER
+    Reloj.avanzar(5 minutos)
+    sensor.enviarLectura(Temperatura(3))
+    Verificar.igual(ServicioAlertas.contarAlertas(viaje), alertasPrevias)
+FIN PASO
+
+// ---------------------------------------------------------------------------
+// Escenario: Una lectura en el límite no genera alerta (valor frontera)
+// ---------------------------------------------------------------------------
+CUANDO "el sensor registra exactamente {valor} °C" HACER (valor)
+    sensor.enviarLectura(Temperatura(valor))
+    ServicioAlertas.esperarProcesamiento(maximo: 10 segundos)
+FIN PASO
+
+ENTONCES "el sistema no envía ninguna alerta" HACER
+    Verificar.igual(ServicioAlertas.contarAlertas(viaje), 0)
+    Verificar.igual(app.estadoDelViaje(), "En rango")
+FIN PASO
+
+// ---------------------------------------------------------------------------
+// Escenario: Celular sin conexión al momento de la alerta (excepcional)
+// ---------------------------------------------------------------------------
+DADO "que el celular del transportista no tiene conexión a internet" HACER
+    app.simularConexion(DESCONECTADO)
+FIN PASO
+
+CUANDO "el sensor registra una temperatura de {valor} °C" HACER (valor)
+    sensor.enviarLectura(Temperatura(valor))
+FIN PASO
+
+ENTONCES "el sistema reintenta el envío de la alerta cada minuto" HACER
+    Reloj.avanzar(3 minutos)
+    intentos <- ServicioAlertas.intentosDeEnvio(viaje)
+    Verificar.igual(intentos.cantidad, 3)
+    PARA i DESDE 2 HASTA intentos.cantidad HACER
+        Verificar.igual(intentos[i].hora - intentos[i - 1].hora, 1 minuto)
+    FIN PARA
+FIN PASO
+
+Y "el transportista recibe la alerta al recuperar la conexión" HACER
+    app.simularConexion(CONECTADO)
+    Reloj.avanzar(1 minuto)
+    Verificar.igual(app.ultimaNotificacion().texto, "Temperatura fuera de rango: 6 °C")
+FIN PASO
