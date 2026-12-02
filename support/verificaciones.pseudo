@@ -1,0 +1,43 @@
+// ============================================================================
+// FrescaTrack · Funciones de verificación usadas por los pasos
+// Si una verificación falla, el escenario se marca como FALLIDO y se muestra
+// el valor esperado frente al valor obtenido.
+// ============================================================================
+
+MÓDULO Verificar
+
+    FUNCIÓN igual(obtenido, esperado)
+        SI obtenido <> esperado ENTONCES
+            FALLAR "Se esperaba '" + esperado + "' pero se obtuvo '" + obtenido + "'"
+        FIN SI
+    FIN FUNCIÓN
+
+    FUNCIÓN verdadero(condicion)
+        SI NO condicion ENTONCES
+            FALLAR "Se esperaba una condición verdadera"
+        FIN SI
+    FIN FUNCIÓN
+
+    FUNCIÓN falso(condicion)
+        verdadero(NO condicion)
+    FIN FUNCIÓN
+
+    FUNCIÓN noEsNulo(valor)
+        SI valor = NULO ENTONCES
+            FALLAR "Se esperaba un valor y se obtuvo NULO"
+        FIN SI
+    FIN FUNCIÓN
+
+    FUNCIÓN nulo(valor)
+        SI valor <> NULO ENTONCES
+            FALLAR "No se esperaba ningún valor"
+        FIN SI
+    FIN FUNCIÓN
+
+    FUNCIÓN contiene(lista, elemento)
+        SI elemento NO ESTÁ EN lista ENTONCES
+            FALLAR "La lista no contiene el elemento esperado"
+        FIN SI
+    FIN FUNCIÓN
+
+FIN MÓDULO
