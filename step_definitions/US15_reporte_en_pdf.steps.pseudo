@@ -1,0 +1,105 @@
+// ============================================================================
+// FrescaTrack · Pruebas de aceptación en pseudocódigo
+// User Story : US15 - Reporte del viaje en PDF (EP05)
+// Archivo    : features/US15_reporte_en_pdf.feature
+// Equipo     : LogiFresh Solutions
+// ============================================================================
+
+IMPORTAR AppMovil, RepositorioViajes, GeneradorReportes, LectorPDF, ServidorSimulado
+IMPORTAR Verificar DESDE "support/verificaciones.pseudo"
+
+VARIABLES DEL ESCENARIO
+    comerciante : Usuario
+    viaje       : Viaje
+    app         : AppMovil
+    archivo     : ArchivoDescargado
+FIN VARIABLES
+
+ANTES DE CADA ESCENARIO
+    RepositorioViajes.limpiarDatosDePrueba()
+    ServidorSimulado.restablecer()
+FIN ANTES
+
+// ---------------------------------------------------------------------------
+// Antecedentes
+// ---------------------------------------------------------------------------
+DADO "que el comerciante está vinculado al viaje {ruta}" HACER (ruta)
+    comerciante <- CrearUsuario(rol: "COMERCIANTE", nombre: "Carmen Flores")
+    viaje       <- RepositorioViajes.crear(ruta: ruta, producto: "Jurel")
+    viaje.vincularComerciante(comerciante)
+    app <- AppMovil.iniciarSesion(comerciante)
+    Verificar.contiene(app.misViajes(), viaje)
+FIN PASO
+
+// ---------------------------------------------------------------------------
+// Escenario: Descargar el reporte de un viaje finalizado
+// ---------------------------------------------------------------------------
+DADO "que el viaje está finalizado" HACER
+    viaje.registrarLecturas(LecturasDePrueba("ilo_puno_6h.csv"))
+    viaje.finalizar()
+    Verificar.igual(viaje.estado, "FINALIZADO")
+FIN PASO
+
+Y "el viaje tuvo dos alertas" HACER
+    viaje.registrarAlerta(hora: "03:10", temperatura: 6, tramo: "Moquegua - Torata")
+    viaje.registrarAlerta(hora: "04:55", temperatura: 5, tramo: "Torata - Puno")
+    Verificar.igual(viaje.alertas.cantidad, 2)
+FIN PASO
+
+CUANDO "el comerciante presiona {boton}" HACER (boton)
+    app.abrirDetalle(viaje)
+    app.presionar(boton)
+    archivo <- app.esperarDescarga(maximo: 15 segundos)
+FIN PASO
+
+ENTONCES "la aplicación descarga el archivo {nombre}" HACER (nombre)
+    Verificar.noEsNulo(archivo)
+    Verificar.igual(archivo.nombre, nombre)
+    Verificar.igual(archivo.tipo, "application/pdf")
+FIN PASO
+
+Y "el PDF contiene las siguientes secciones:" HACER (tablaSecciones)
+    documento <- LectorPDF.abrir(archivo)
+    PARA CADA fila EN tablaSecciones HACER
+        Verificar.verdadero(documento.tieneSeccion(fila["sección"]))
+    FIN PARA
+    Verificar.igual(documento.contarAlertas(), viaje.alertas.cantidad)
+    Verificar.verdadero(GeneradorReportes.codigoEsValido(documento.codigoVerificacion))   // RNF US24
+FIN PASO
+
+// ---------------------------------------------------------------------------
+// Escenario: Viaje todavía en curso (alterno)
+// ---------------------------------------------------------------------------
+DADO "que el viaje sigue en curso" HACER
+    viaje.iniciar()
+    Verificar.igual(viaje.estado, "ACTIVO")
+FIN PASO
+
+CUANDO "el comerciante busca la opción {boton}" HACER (boton)
+    app.abrirDetalle(viaje)
+    botonReporte <- app.buscarBoton(boton)
+FIN PASO
+
+ENTONCES "la aplicación muestra el mensaje {mensaje}" HACER (mensaje)
+    Verificar.igual(app.mensajeVisible(), mensaje)
+FIN PASO
+
+Y "el botón {boton} aparece desactivado" HACER (boton)
+    Verificar.falso(app.buscarBoton(boton).habilitado)
+    Verificar.nulo(app.descargaActual())
+FIN PASO
+
+// ---------------------------------------------------------------------------
+// Escenario: Error al generar el reporte (excepcional)
+// ---------------------------------------------------------------------------
+Y "el servidor no responde al generar el PDF" HACER
+    ServidorSimulado.fallarServicio("generar-reporte", codigo: 503)
+FIN PASO
+
+// Reutiliza: CUANDO "el comerciante presiona {boton}"
+// Reutiliza: ENTONCES "la aplicación muestra el mensaje {mensaje}"
+// Verificación adicional del escenario de error:
+DESPUÉS DEL ESCENARIO "Error al generar el reporte"
+    Verificar.nulo(archivo)
+    Verificar.igual(viaje.estado, "FINALIZADO")   // el historial no se modifica
+FIN DESPUÉS
